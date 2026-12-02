@@ -294,9 +294,10 @@ func (s *Storage) GetRecentMessages(ctx context.Context, chatID int64, limit int
 			id,
 			user_id,
 			text,
+			msg_type,
 			created_at
 		FROM messages
-		WHERE chat_id = $1 AND msg_type = 'text' AND text != ''
+		WHERE chat_id = $1 AND msg_type IN ('text', 'forward') AND text != ''
 		ORDER BY created_at DESC, id DESC
 		LIMIT $2
 	),
@@ -314,10 +315,11 @@ func (s *Storage) GetRecentMessages(ctx context.Context, chatID int64, limit int
 	SELECT
 		ln.username,
 		r.text,
+		r.msg_type,
 		r.created_at
 	FROM recent r
 	JOIN latest_names ln ON ln.user_id = r.user_id
-	ORDER BY r.created_at ASC, r.id ASC;`
+	ORDER BY r.created_at, r.id;`
 
 	rows, err := s.pool.Query(ctx, query, chatID, limit)
 	if err != nil {
@@ -328,7 +330,7 @@ func (s *Storage) GetRecentMessages(ctx context.Context, chatID int64, limit int
 	msgs := make([]Message, 0, limit)
 	for rows.Next() {
 		var m Message
-		err := rows.Scan(&m.Username, &m.Text, &m.CreatedAt)
+		err := rows.Scan(&m.Username, &m.Text, &m.MsgType, &m.CreatedAt)
 		if err != nil {
 			return nil, fmt.Errorf("unable to get recent messages: %w", err)
 		}

@@ -57,10 +57,16 @@ func (c *Client) SummarizeChat(ctx context.Context, msgs []storage.Message, styl
 		prompt = "Ты — остроумный рассказчик и стендап-комик. " +
 			"Перескажи последние сообщения из чата в виде короткого ироничного мини-рассказа (как трейлер к драматичному фильму или байку у костра). " +
 			"Обыгрывай имена участников и их реплики с добрым юмором, подколками, без оскорблений и душных списков с буллитами. " +
-			"Объём — 2–4 абзаца.\n\nСообщения:\n"
+			"Объём — 2–4 абзаца. Сообщения с пометкой [переслал пост] — это чужие посты или мемы, которые участник притащил в чат, а не написал сам. " +
+			"Обыгрывай это естественно («снова принес в чат пост про...», «закинул новость, после которой все начали спорить...»), " +
+			"не делай участника автором пересланного текста.\n\nСообщения:\n"
 	default:
 		prompt = "Сделай краткую и структурированную выжимку (summary) переписки из чата.\n" +
-			"Выдели главные темы, кто что предлагал и к чему пришли.\n\nСообщения:\n"
+			"Выдели главные темы, кто что предлагал и к чему пришли. " +
+			"Сообщения с пометкой [переслал пост] — это чужие посты, новости или мемы, которыми участник просто поделился. " +
+			"Не приписывай их текст участнику как его собственные слова (пиши «поделился новостью про...», «скинул пост о...»). " +
+			"Уделяй основное внимание живому обсуждению вокруг них, " +
+			"а длинные пересланные тексты сокращай до сути в 1 предложение.\n\nСообщения:\n"
 	}
 	_, err := sb.WriteString(prompt)
 	if err != nil {
@@ -68,7 +74,16 @@ func (c *Client) SummarizeChat(ctx context.Context, msgs []storage.Message, styl
 	}
 
 	for _, msg := range msgs {
-		_, _ = fmt.Fprintf(&sb, "[%s] %s: %s\n", msg.CreatedAt.Format("02.01 15:04"), msg.Username, msg.Text)
+		if msg.MsgType == storage.TypeForward {
+			shortText := cleanAndTruncate(msg.Text, 400)
+			_, _ = fmt.Fprintf(&sb, "[%s] %s [переслал пост]: %s\n",
+				msg.CreatedAt.Format("02.01 15:04"), msg.Username, shortText)
+		} else {
+			shortText := cleanAndTruncate(msg.Text, 600)
+			_, _ = fmt.Fprintf(&sb, "[%s] %s: %s\n",
+				msg.CreatedAt.Format("02.01 15:04"), msg.Username, shortText)
+		}
+
 	}
 
 	// Отправляем собранный текст (sb.String()) в модель.
@@ -124,4 +139,14 @@ func isRetryable(err error) bool {
 			apiErr.Code == http.StatusTooManyRequests // 429
 	}
 	return false
+}
+
+func cleanAndTruncate(text string, maxRunes int) string {
+	// Схлопываем переносы строк и лишние пробелы в одну строку
+	cleaned := strings.Join(strings.Fields(text), " ")
+	runes := []rune(cleaned)
+	if len(runes) <= maxRunes {
+		return cleaned
+	}
+	return string(runes[:maxRunes]) + "..."
 }
